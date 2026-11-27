@@ -1,14 +1,15 @@
 // Boot: build the view, the title screen, the opening, and run the fixed-timestep loop.
-import { View, pickQuality, loadImage, registerSheet } from './view.js?v=18';
-import { Input } from './input.js?v=18';
-import { UI, t, STR, getLang, setLang } from './ui.js?v=18';
-import { Audio } from './audio.js?v=18';
-import { Game, mapName } from './game.js?v=18';
-import { CAST, PEOPLE_IMAGE } from './people_art.js?v=18';
-import { preloadBattleArt } from './battle.js?v=18';
-import { PLACE_AT } from './world_map.js?v=18';
-import { paperTileURL, deckleURL, woodURL } from './paper.js?v=18';
-import { fretFrameURL, sealURL, brushURL } from './ink.js?v=18';
+import { View, pickQuality, loadImage, registerSheet } from './view.js?v=19';
+import { Input } from './input.js?v=19';
+import { UI, t, STR, getLang, setLang } from './ui.js?v=19';
+import { Audio } from './audio.js?v=19';
+import { Game, mapName, preloadAiCards } from './game.js?v=19';
+import { preloadDoll } from './doll_ai.js?v=19';
+import { CAST, PEOPLE_IMAGE } from './people_art.js?v=19';
+import { preloadBattleArt } from './battle.js?v=19';
+import { PLACE_AT } from './world_map.js?v=19';
+import { paperTileURL, deckleURL, woodURL } from './paper.js?v=19';
+import { fretFrameURL, sealURL, brushURL } from './ink.js?v=19';
 
 const params = new URLSearchParams(location.search);
 const NORENDER = params.has('norender');
@@ -57,8 +58,10 @@ input.push((k) => {
 });
 
 async function loadArt() {
-  const jobs = [loadImage(PEOPLE_IMAGE).then((i) => registerSheet('npcs', i)), loadImage('assets/enemies.png?v=18').then((i) => registerSheet('enemies', i))];
+  const jobs = [loadImage(PEOPLE_IMAGE).then((i) => registerSheet('npcs', i)), loadImage('assets/enemies.png?v=19').then((i) => registerSheet('enemies', i))];
   for (const [id, c] of Object.entries(CAST)) jobs.push(loadImage(c.sheet).then((i) => registerSheet('cast_' + id, i)));
+  // the AI-painted map cards and 奕叡's painted paper doll (dressed again once it is in)
+  jobs.push(preloadAiCards(), preloadDoll().then(() => { G.dollSig = null; G.dressUp(); }));
   await Promise.all(jobs); preloadBattleArt();
 }
 

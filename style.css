@@ -26,9 +26,9 @@ body { font-family: 'Cubic11', 'PingFang TC', 'Microsoft JhengHei', monospace; f
 .msg::before, .msg::after { content: ''; position: absolute; border: 3px solid #868b92; border-radius: 999px; pointer-events: none; }
 .msg::before { top: calc(var(--fs) * -1.5); right: calc(var(--fs) * 1.2); width: calc(var(--fs) * 0.72); height: calc(var(--fs) * 2.1); transform: rotate(9deg); box-shadow: 1px 2px 1px rgba(40, 25, 10, 0.25); }
 .msg::after { top: calc(var(--fs) * -1.07); right: calc(var(--fs) * 1.34); width: calc(var(--fs) * 0.38); height: calc(var(--fs) * 1.45); transform: rotate(9deg); border-color: #a3a8ae; }
-.msg.withpor { padding-left: calc(var(--fs) * 0.9 + 52px * var(--pz)); min-height: calc(56px * var(--pz) + var(--fs) * 1.2); }
+.msg.withpor { padding-left: calc(var(--fs) * 0.9 + 70px * var(--pz)); min-height: calc(75px * var(--pz) + var(--fs) * 1.2); }
 /* portraits: little photos pasted in, with a white border */
-.mpor { display: none; position: absolute; left: calc(var(--fs) * 0.3); top: calc(var(--fs) * 0.15); width: calc(48px * var(--pz)); height: calc(56px * var(--pz));
+.mpor { display: none; position: absolute; left: calc(var(--fs) * 0.3); top: calc(var(--fs) * 0.15); width: calc(64px * var(--pz)); height: calc(75px * var(--pz));
   background-size: 100% 100%; image-rendering: pixelated; border: calc(var(--bd) + 1px) solid #fffdf6; box-shadow: 2px 3px 4px rgba(40, 25, 10, 0.35); transform: rotate(-3deg); }
 .msg.withpor .mpor { display: block; }
 .mname { color: var(--red); margin-bottom: 0.15em; }
@@ -68,7 +68,7 @@ body { font-family: 'Cubic11', 'PingFang TC', 'Microsoft JhengHei', monospace; f
 .bookwin { left: 4%; top: 6%; bottom: 3%; width: 50%; z-index: 9; display: flex; flex-direction: column; gap: 0.4em; overflow: hidden; }
 .bkpic { flex: none; height: calc(66px * var(--pz)); display: flex; align-items: flex-end; justify-content: center; }
 .bkpic img { width: calc(48px * var(--pz)); height: calc(56px * var(--pz)); image-rendering: pixelated; border: calc(var(--bd) + 1px) solid #fffdf6; box-shadow: 2px 3px 4px rgba(40, 25, 10, 0.35); transform: rotate(2deg); }
-.bkspr { flex: none; background-image: url(assets/enemies.png?v=18); image-rendering: pixelated; transform: scale(var(--pz)); transform-origin: 50% 100%; filter: drop-shadow(1px 0 0 #fffdf6) drop-shadow(-1px 0 0 #fffdf6) drop-shadow(0 1px 0 #fffdf6) drop-shadow(0 -1px 0 #fffdf6); }
+.bkspr { flex: none; background-image: url(assets/enemies.png?v=19); image-rendering: pixelated; transform: scale(var(--pz)); transform-origin: 50% 100%; filter: drop-shadow(1px 0 0 #fffdf6) drop-shadow(-1px 0 0 #fffdf6) drop-shadow(0 1px 0 #fffdf6) drop-shadow(0 -1px 0 #fffdf6); }
 .bkname { color: var(--red); }
 .bkmeta { color: var(--sub); font-size: 0.85em; }
 .bkbio { margin: 0.2em 0; font-size: 0.9em; }
@@ -296,3 +296,7 @@ body.narrow .bstage { left: auto; right: 3%; transform: none; }
 #title.en #tname, #title.en #tsub, #title.en #tnum { writing-mode: horizontal-tb; padding-top: 0; text-align: center; }
 #title.en #tname { font-size: calc(var(--fs) * 1.7); }
 #title.en .cemb { position: static; margin-top: 0.5em; }
+
+/* the AI-painted portraits and 奕叡's painted doll are paintings, not pixel art */
+.mpor, .bkpic img, .cemb img, .endpor img { image-rendering: auto; }
+.dfig img, .dsmall img, img.cmpdoll { object-fit: contain; image-rendering: auto; }

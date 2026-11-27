@@ -8,19 +8,27 @@
 // exchange shows who strikes and who is struck: the attacker winds up and lunges, the blow lands on the target's card
 // (which is boxed by blinking corner marks, flashes, recoils on its hinge and sheds paper scraps), and the number
 // pops up on a tag over the card that was hit - a cream tag for the foe, a red one for the hero.
-import { ENEMIES, SKILLS, ITEMS, ART_OF } from './data.js?v=18';
-import { ENEMY_ART } from './enemy_art.js?v=18';
-import { CAST, PEOPLE, PEOPLE_IMAGE } from './people_art.js?v=18';
-import * as R from './rules.js?v=18';
-import { t, STR } from './ui.js?v=18';
-import { hex, NES } from './tiles.js?v=18';
-import { dieCut, grainCanvas } from './paper.js?v=18';
-import { inkLandscape } from './ink.js?v=18';
+import { ENEMIES, SKILLS, ITEMS, ART_OF } from './data.js?v=19';
+import { ENEMY_ART } from './enemy_art.js?v=19';
+import { CAST, PEOPLE, PEOPLE_IMAGE } from './people_art.js?v=19';
+import * as R from './rules.js?v=19';
+import { t, STR } from './ui.js?v=19';
+import { hex, NES } from './tiles.js?v=19';
+import { dieCut, grainCanvas } from './paper.js?v=19';
+import { inkLandscape } from './ink.js?v=19';
+import { AI_MAP, AI_V } from './ai_art.js?v=19';
+import { gidOf } from './game.js?v=19';
+
+// The AI-painted cards (tools/ai_art.py: assets/ai/map, front | side | back, 160 x 180 each), by Character Gallery
+// id. A painted card has res = its pixels per art pixel, so it stands about as tall as the pixel art it replaces,
+// drawn smoothed. Anyone not painted yet keeps the pixel picture.
+const aiCard = (s) => (AI_MAP.has(gidOf(s)) ? `assets/ai/map/${gidOf(s)}.webp?v=${AI_V}` : null);
+const FOE_RES = 2.25, HERO_RES = 7;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const imgs = {};
 function img(src) { if (!imgs[src]) { imgs[src] = new Image(); imgs[src].src = src; } return imgs[src]; }
-export function preloadBattleArt() { img('assets/enemies.png?v=18'); img(PEOPLE_IMAGE); for (const c of Object.values(CAST)) img(c.portrait); }
+export function preloadBattleArt() { img('assets/enemies.png?v=19'); img(PEOPLE_IMAGE); for (const c of Object.values(CAST)) img(c.portrait); for (const g of AI_MAP) img(`assets/ai/map/${g}.webp?v=${AI_V}`); }
 
 const SCENES = {   // backdrop strip colours (NES indexes): sky, far, near
   grass: [0x21, 0x1A, 0x0A], forest: [0x0A, 0x0B, 0x1A], hill: [0x21, 0x19, 0x09], sand: [0x31, 0x27, 0x17], swamp: [0x0C, 0x0B, 0x04],
@@ -126,40 +134,52 @@ export async function battle(G, foeId, opts = {}) {
 
   // enemy picture
   const scene = SCENES[opts.scene] || SCENES.grass;
-  let art = null, src = null;
-  if (E.por) { src = img(CAST[E.por].portrait); art = { x: 0, y: 0, w: 48, h: 56, por: 1 }; }
-  else { src = img('assets/enemies.png?v=18'); art = ENEMY_ART[ART_OF(foeId)]; }
+  let art = null, src = null, fres = 1;   // fres: source pixels per art pixel (a painted card is finer)
+  const ai = aiCard(E.por || foeId);
+  if (ai) { src = img(ai); art = { x: 0, y: 0, w: 160, h: 180, por: 1 }; fres = FOE_RES; }   // the painted front view
+  else if (E.por) { src = img(CAST[E.por].portrait); art = { x: 0, y: 0, w: 48, h: 56, por: 1 }; }
+  else { src = img('assets/enemies.png?v=19'); art = ENEMY_ART[ART_OF(foeId)]; }
   // whole device pixels per art pixel (k/3 on the 160x120 stage); bigger pictures step down so they always fit
   // a third larger than 1:1 on the 160x120 stage, so the foe fills about two thirds of the black area
-  const k = art.por ? 4 : Math.max(3, Math.min(4, Math.floor(276 / art.h), Math.floor(468 / art.w)));
-  const W0 = art.w * k / 3, H0 = art.h * k / 3;
+  const aw = art.w / fres, ah = art.h / fres;   // its size in art pixels
+  const k = ai ? 3 : art.por ? 4 : Math.max(3, Math.min(4, Math.floor(276 / ah), Math.floor(468 / aw)));
+  const W0 = aw * k / 3, H0 = ah * k / 3;
   const FCY = Math.max(28, 73 - H0 / 2) + H0 / 2, FCX = 96, FTOP = FCY - H0 / 2, FBOT = FCY + H0 / 2;   // the foe's centre, top and foot on the stage (right of centre: the hero stands at the lower left)
   const sx0 = art.por ? 0 : art.x, sy0 = art.por ? 0 : art.y;
   // the foe as a die-cut card (its art on a white border), a white silhouette of it (hit flash) and its shadow
-  const BP = 3, CW = art.w + BP * 2, CH = art.h + BP * 2;
+  const BP = 3, CW = aw + BP * 2, CH = ah + BP * 2;   // in art pixels; the card itself is fres times finer
   let card = null, sil = null, shad = null, silTried = false;
   function makeSil() {
     silTried = true;
     try {
       const a = document.createElement('canvas'); a.width = art.w; a.height = art.h; a.getContext('2d').drawImage(src, sx0, sy0, art.w, art.h, 0, 0, art.w, art.h);
-      card = dieCut(a, 1, BP, 2.2, '#fffaf0', '#a89a80');
-      const mk = (f) => { const c = document.createElement('canvas'); c.width = CW; c.height = CH; const g = c.getContext('2d'); g.drawImage(card, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = f; g.fillRect(0, 0, CW, CH); return c; };
+      card = dieCut(a, 1, BP * fres, 2.2 * fres, '#fffaf0', '#a89a80');
+      const mk = (f) => { const c = document.createElement('canvas'); c.width = card.width; c.height = card.height; const g = c.getContext('2d'); g.drawImage(card, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = f; g.fillRect(0, 0, c.width, c.height); return c; };
       sil = mk('#fcfcfc'); shad = mk('rgba(30,18,6,0.42)');
     } catch (e) { card = null; sil = null; shad = null; }
   }
   // ---------------------------------------------------------------- the hero's card
   // 奕叡's back-view walk frames (the field sprite he walks north with) cut out on a white border; tinted copies for
-  // the hit flash (red), heals (green), the guard (gold), a knock-out (grey) and the shadow
-  const HSRC = img(PEOPLE_IMAGE), DS = G.dollSheet || null, HBP = 2, HCW = 16 + HBP * 2, HCH = 24 + HBP * 2, HS = 2;   // stage pixels per art pixel
+  // the hit flash (red), heals (green), the guard (gold), a knock-out (grey) and the shadow. Painted (hres > 1): the
+  // painted paper doll's back view as he is dressed, else his painted map card's back view, hres pixels per art pixel
+  const HSRC = img(PEOPLE_IMAGE), DS = G.dollSheet || null, HBP = 2, HS = 2;   // stage pixels per art pixel
+  const AIH = (() => {
+    const S = G.dollStrip; if (S) return { src: S, x: 2 * S.cw, w: S.cw, h: S.ch, res: HERO_RES * S.ch / 180 };
+    const a = aiCard('yirui') && img(aiCard('yirui')); if (a && a.complete && a.naturalWidth) return { src: a, x: 320, w: 160, h: 180, res: HERO_RES };
+    return null;
+  })();
+  const hres = AIH ? AIH.res : 1, HCW = (AIH ? AIH.w / hres : 16) + HBP * 2, HCH = (AIH ? AIH.h / hres : 24) + HBP * 2;
   const HOMEX = 30, HFOOT = 117, HW = HCW * HS, HH = HCH * HS, HCY = HFOOT - HH / 2 + 2, HTOP = HFOOT - HH + HBP * HS;   // the hero card's home: foot centre, centre, top of the art
   const hcards = [], htint = {}; let hTried = false;
   function makeHero() {
     hTried = true;
     try {
+      if (AIH) { const a = document.createElement('canvas'); a.width = AIH.w; a.height = AIH.h; a.getContext('2d').drawImage(AIH.src, AIH.x, 0, AIH.w, AIH.h, 0, 0, AIH.w, AIH.h); const c = dieCut(a, 1, HBP * hres, 2 * hres, '#fffaf0', '#a89a80'); hcards.push(c, c); }
       // his back view as he is dressed (the paper doll's sheet, row 3), or his plain back-view sprite
-      const frames = DS ? [{ x: 0, y: 48, w: 16, h: 24 }, { x: 16, y: 48, w: 16, h: 24 }] : PEOPLE.hero_back;
-      for (const f of frames) { const a = document.createElement('canvas'); a.width = 16; a.height = 24; a.getContext('2d').drawImage(DS || HSRC, f.x, f.y, f.w, f.h, 0, 24 - f.h, f.w, f.h); hcards.push(dieCut(a, 1, HBP, 2, '#fffaf0', '#a89a80')); }
-      const mk = (f) => { const c = document.createElement('canvas'); c.width = HCW; c.height = HCH; const g = c.getContext('2d'); g.drawImage(hcards[0], 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = f; g.fillRect(0, 0, HCW, HCH); return c; };
+      else { const frames = DS ? [{ x: 0, y: 48, w: 16, h: 24 }, { x: 16, y: 48, w: 16, h: 24 }] : PEOPLE.hero_back;
+      for (const f of frames) { const a = document.createElement('canvas'); a.width = 16; a.height = 24; a.getContext('2d').drawImage(DS || HSRC, f.x, f.y, f.w, f.h, 0, 24 - f.h, f.w, f.h); hcards.push(dieCut(a, 1, HBP, 2, '#fffaf0', '#a89a80')); } }
+      const W = hcards[0].width, H = hcards[0].height;
+      const mk = (f) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(hcards[0], 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = f; g.fillRect(0, 0, W, H); return c; };
       htint.red = mk(COLS[0x16]); htint.white = mk('#fcfcfc'); htint.green = mk(COLS[0x2A]); htint.gold = mk(COLS[0x28]); htint.blue = mk(COLS[0x21]); htint.purple = mk(COLS[0x24]); htint.grey = mk('rgba(40,30,20,0.55)'); htint.shad = mk('rgba(30,18,6,0.42)');
     } catch (e) { hcards.length = 0; }
   }
@@ -233,7 +253,7 @@ export async function battle(G, foeId, opts = {}) {
     // the foe's blow: it rears back on its hinge (away from the hero), then lunges down-left at him, leaning in
     const kk = k; let dy = 0, lx = 0, lr = 0;
     if (fx.lunge > 0) { const u = fx.lunge; if (u > 0.30) { dy = -2; lx = 4; lr = 0.07; } else if (u > 0.08) { dy = 4; lx = -LUNGE; lr = -0.1; } else { dy = 1; lx = -5; lr = -0.03; } }
-    const w = art.w * kk / 3, hh = art.h * kk / 3, sp = kk / 3;
+    const w = aw * kk / 3, hh = ah * kk / 3, sp = kk / 3;
     const dg = fx.dodge > 0 ? fx.ddir * 18 * (fx.dodge > 0.34 ? (0.42 - fx.dodge) / 0.08 : fx.dodge > 0.14 ? 1 : fx.dodge / 0.14) : 0;   // a sidestep: out fast, hold, back
     const x0 = R3(FCX - w / 2 + fx.kx + lx + Math.round(dg) + (fx.shake > 0 ? Math.random() * 4 - 2 : 0)) - BP * sp, y0 = R3(FCY - hh / 2 + dy + fx.ky) - BP * sp;
     const white = fx.white > 0 || (fx.blink > 0 && blinkOn(fx.blink, 15));
@@ -249,13 +269,14 @@ export async function battle(G, foeId, opts = {}) {
     // a blow rocks the card back on its hinge (it shortens) and rolls it sideways; the lunge leans it at the hero
     const tb = Math.max(-0.25, Math.min(0.6, fx.tb)), roll = lr + fx.roll;
     cx.save(); cx.translate(baseX, baseY); if (roll) cx.rotate(roll); cx.scale(1, rs * (1 - 0.45 * tb)); cx.translate(-baseX, -baseY);
-    if (fx.diss <= 0) cx.drawImage(S, 0, 0, CW, CH, x0, y0, cwid, chgt);
+    if (fres > 1) { cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; }   // a painting, not pixels
+    if (fx.diss <= 0) cx.drawImage(S, 0, 0, S.width, S.height, x0, y0, cwid, chgt);
     else {
       // the card burns away: two-pixel strips from the top at their own pace, with a glowing edge
       for (let i = 0; i < NSTRIP; i++) {
         const p = Math.min(1, Math.max(0, fx.diss * 1.7 - thr[i] * 0.7)); if (p >= 1) continue;
         const top = Math.floor(CH * p), cw = Math.min(2, CW - i * 2), X = x0 + i * 2 * sp, Y = y0 + top * sp;
-        cx.drawImage(S, i * 2, top, cw, CH - top, X, Y, cw * sp, (CH - top) * sp);
+        cx.drawImage(S, i * 2 * fres, top * fres, cw * fres, (CH - top) * fres, X, Y, cw * sp, (CH - top) * sp);
         if (p > 0) { cx.fillStyle = COLS[(i + Math.floor(T * 20)) % 3 ? 0x27 : 0x38]; cx.fillRect(X, Y, cw * sp, sp); if (Math.random() < 0.05) part(X + sp, Y, (Math.random() - 0.5) * 20, -20 - Math.random() * 30, 0.35, SPARK[i & 3], 1, 0, 1); }
       }
     }
@@ -311,7 +332,7 @@ export async function battle(G, foeId, opts = {}) {
   const BM = WL.f === 'dao' || WL.f === 'bigdao' ? 0x10 : (WL.a ?? 0x10), BH = WL.b ?? 0x30, BC = WL.c ?? 0x27;
   let lastBa = 0;
   function blade() {   // drawn in the card's own frame, so it leans and shrinks with him
-    const hx = -HW / 2 + (HBP + 13) * HS, hy = -HH + HBP * HS + (HBP + 12) * HS, a = HP.ba, L = BL.L, ca = Math.cos(a), sa = Math.sin(a);
+    const hx = -HW / 2 + HW * 0.75, hy = -HH + HBP * HS + HH * (AIH ? 0.58 : 0.5), a = HP.ba, L = BL.L, ca = Math.cos(a), sa = Math.sin(a);
     if (Math.abs(a - lastBa) > 0.02) for (let j = 4; j >= 1; j--) {   // a smear behind the tip while it sweeps
       const b = a - HP.bd * j * 0.17; fill(BLADE_TRAIL[j - 1]); line(hx + Math.cos(b) * (L - 7 + j), hy + Math.sin(b) * (L - 7 + j), hx + Math.cos(b) * L, hy + Math.sin(b) * L, j < 3 ? 2 : 1);
     }
@@ -332,7 +353,7 @@ export async function battle(G, foeId, opts = {}) {
     if (hero.act === 'crit' && hero.t < 0.24 && blinkOn(T, 20)) star(hx + ca * L, hy + sa * L, 4, 0x30, 0x38);   // the blade glints before a crit
   }
   function drawHero() {
-    if (!hTried && (DS || (HSRC.complete && HSRC.naturalWidth))) makeHero();
+    if (!hTried && (AIH || DS || (HSRC.complete && HSRC.naturalWidth))) makeHero();
     if (!hcards.length) return;
     pose();
     if (riseT0 < 0) riseT0 = T;
@@ -346,6 +367,7 @@ export async function battle(G, foeId, opts = {}) {
     }
     cx.globalAlpha = 1;
     cx.save(); cx.translate(R3(px0), R3(py0)); if (HP.rot) cx.rotate(HP.rot); cx.scale(sc, sc * ys);
+    if (hres > 1) { cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; }   // a painting, not pixels
     const flash = stop > 0 && (hero.act === 'hurt' || hero.act === 'hurt2');   // white for the hit-stop, then red blinks
     cx.drawImage(flash ? htint.white : hcards[HP.fr], -HW / 2, top, HW, HH);
     if (hero.act === 'ko') { cx.globalAlpha = Math.min(1, hero.t * 3); cx.drawImage(htint.grey, -HW / 2, top, HW, HH); }

@@ -1,26 +1,49 @@
 // The game: where the hero is, walking on tile maps, people and their scripts, chests, doors, encounters, menus,
 // inns, shops, saving and the story's turning points. The view only draws what this holds.
-import { MAPS, PLACES, TILES, L } from './maps.js?v=18';
-import { WORLD, WORLD_W, WORLD_H, PLACE_AT } from './world_map.js?v=18';
-import { ITEMS, SKILLS, SHOPS, ENEMIES, ZONES, zoneAt, ENCOUNTER, RARE, RARE_CHANCE, MONEY_FOE, ART_OF, SLOTS, SLOT_NAME, isGear, GEAR_FX, BAG_MAX } from './data.js?v=18';
-import { dress, dressView, dressPortrait, sheetCanvas, portraitCanvas, paint } from './doll.js?v=18';
-import { NES } from './tiles.js?v=18';
-import { registerSheet } from './view.js?v=18';
-import { dieCut } from './paper.js?v=18';
-import { PEOPLE, CAST } from './people_art.js?v=18';
-import { ENEMY_ART, ENEMY_INFO } from './enemy_art.js?v=18';
-import * as R from './rules.js?v=18';
-import { battle } from './battle.js?v=18';
-import { t, STR, getLang, setLang, nameOf } from './ui.js?v=18';
-import { stage, objective, SIGNS, SIGN_AT } from './hints.js?v=18';
+import { MAPS, PLACES, TILES, L } from './maps.js?v=19';
+import { WORLD, WORLD_W, WORLD_H, PLACE_AT } from './world_map.js?v=19';
+import { ITEMS, SKILLS, SHOPS, ENEMIES, ZONES, zoneAt, ENCOUNTER, RARE, RARE_CHANCE, MONEY_FOE, ART_OF, SLOTS, SLOT_NAME, isGear, GEAR_FX, BAG_MAX } from './data.js?v=19';
+import { dress, dressView, dressPortrait, sheetCanvas, portraitCanvas, paint } from './doll.js?v=19';
+import { NES } from './tiles.js?v=19';
+import { registerSheet, loadImage } from './view.js?v=19';
+import { AI_POR, AI_MAP, AI_V } from './ai_art.js?v=19';
+import { dollReady, dollView, dollStrip } from './doll_ai.js?v=19';
+import { dieCut } from './paper.js?v=19';
+import { PEOPLE, CAST } from './people_art.js?v=19';
+import { ENEMY_ART, ENEMY_INFO } from './enemy_art.js?v=19';
+import * as R from './rules.js?v=19';
+import { battle } from './battle.js?v=19';
+import { t, STR, getLang, setLang, nameOf } from './ui.js?v=19';
+import { stage, objective, SIGNS, SIGN_AT } from './hints.js?v=19';
 
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const SAVE_KEYS = ['lq_slot1', 'lq_slot2', 'lq_slot3'];
 const AUTO = 'lq_auto';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The AI-painted art (tools/ai_art.py), by Character Gallery id: the cast as they are, townsfolk as tf_<kind>,
+// foes without their e_ or bx_ (a boss shown as a person, by its por). Portraits replace the pixel ones outright; the
+// painted map cards load with the rest of the art and take over from the pixel sprites. Anyone not painted yet keeps
+// the pixel art.
+export const gidOf = (s) => (CAST[s] ? s : PEOPLE[s] && !Array.isArray(PEOPLE[s]) ? 'tf_' + s : ENEMIES[s] ? (ENEMIES[s].por || ART_OF(s)).replace(/^(e|bx)_/, '') : s.replace(/^(e|bx)_/, ''));
+for (const k of Object.keys(CAST)) if (AI_POR.has(k)) CAST[k].portrait = `assets/ai/por/${k}.webp?v=${AI_V}`;
+export const aiPortrait = (s) => (AI_POR.has(gidOf(s)) ? `assets/ai/por/${gidOf(s)}.webp?v=${AI_V}` : null);
+const aiCards = {};
+export function preloadAiCards() {
+  const jobs = [];
+  for (const g of AI_MAP) if (!aiCards[g]) { aiCards[g] = 'loading'; jobs.push(loadImage(`assets/ai/map/${g}.webp?v=${AI_V}`).then((img) => { if (img) { registerSheet('ai_' + g, img); aiCards[g] = 'ok'; } })); }
+  return Promise.all(jobs);
+}
+function aiLook(s) {
+  const g = gidOf(s); if (aiCards[g] !== 'ok') return null;
+  const k = 'ai_' + g, v = (i) => [[i * 160, 0, 160, 180, 0, k], [i * 160, 0, 160, 180, 0, k]];
+  const mon = !CAST[s] && !PEOPLE[s] && !(ENEMIES[s] && ENEMIES[s].por), big = s.startsWith('bx_') || s.startsWith('b_');
+  return { sheet: k, hi: true, cw: 160, ch: 180, hu: mon ? (big ? 2.3 : 1.55) : 1.95, frames: { down: v(0), side: v(1), up: v(2) } };
+}
+
 // how a person looks: frames into a sheet ([x, y, w, h, flip, sheetKey])
 export function lookOf(s) {
+  const ai = aiLook(s); if (ai) return ai;
   if (CAST[s]) {
     // the sheets' second walk frame is the whole body mirrored, which made the sword and headband flip sides every
     // step; keep the first frame's body and only swap in the second frame's legs (the bottom rows)
@@ -36,8 +59,12 @@ export function lookOf(s) {
   return lookOf('man');
 }
 
-// 奕叡 as the paper doll dresses him: his frames in the 'doll' sheet (walk frames x down/side/up)
-const heroLook = () => { const r = (y) => [[0, y, 16, 24, 0, 'doll'], [16, y, 16, 24, 0, 'doll']]; return { sheet: 'doll', frames: { down: r(0), side: r(24), up: r(48) } }; };
+// 奕叡 as the paper doll dresses him: the painted doll's three views once it has loaded (Game.dressUp), else his
+// frames in the pixel 'doll' sheet (walk frames x down/side/up)
+let heroStrip = null;
+const heroLook = () => {
+  if (heroStrip) { const { cw, ch } = heroStrip, v = (i) => [[i * cw, 0, cw, ch, 0, 'ai_doll'], [i * cw, 0, cw, ch, 0, 'ai_doll']]; return { sheet: 'ai_doll', hi: true, cw, ch, hu: 1.95 * ch / 180, frames: { down: v(0), side: v(1), up: v(2) } }; }
+  const r = (y) => [[0, y, 16, 24, 0, 'doll'], [16, y, 16, 24, 0, 'doll']]; return { sheet: 'doll', frames: { down: r(0), side: r(24), up: r(48) } }; };
 const SAVE_V = 2;
 // old records: v1 had three gear slots; the new ones start empty, the bag is kept
 function migrate(d) {
@@ -61,14 +88,18 @@ export class Game {
   }
   // ---------------------------------------------------------------- the paper doll
   looksOf(over) { const h = this.hero, L = {}; for (const s of SLOTS) { const id = over && s in over ? over[s] : h[s]; L[s] = id && ITEMS[id] && ITEMS[id].look ? ITEMS[id].look : null; } return L; }
-  // rebuild his sprites only when what he wears changed: the sheet (field + battle card) and the portrait
+  // rebuild his sprites only when what he wears changed: the sheet (field + battle card) and the portrait; the painted
+  // doll (doll_ai.js) when it has loaded, else the pixel one
   dressUp() {
     const h = this.hero; if (!h || typeof document === 'undefined') return;
     const sig = SLOTS.map((s) => h[s] || '').join(','); if (sig === this.dollSig) return;
     this.dollSig = sig; this.dollImgs = null;
     const looks = this.looksOf();
     this.dollSheet = sheetCanvas(dress(looks), NES, this.dollSheet); registerSheet('doll', this.dollSheet);
-    try { this.ui.por.yirui = portraitCanvas(dressPortrait(looks), NES).toDataURL(); } catch (e) {}
+    if (dollReady()) {
+      heroStrip = this.dollStrip = dollStrip(looks); registerSheet('ai_doll', heroStrip);
+      try { this.ui.por.yirui = dollView('bust', looks).toDataURL('image/webp', 0.9); } catch (e) {}
+    } else if (!AI_POR.has('yirui')) try { this.ui.por.yirui = portraitCanvas(dressPortrait(looks), NES).toDataURL(); } catch (e) {}
     if (this.heroA) this.heroA.relook(heroLook());
   }
   wear(id) { R.equip(this.hero, id); this.dressUp(); }
@@ -76,7 +107,8 @@ export class Game {
   dollPics(over) {
     if (!over && this.dollImgs) return this.dollImgs;
     const looks = this.looksOf(over), out = {};
-    for (const v of ['down', 'side', 'up']) { const c = document.createElement('canvas'); c.width = 16; c.height = 24; paint(c.getContext('2d'), dressView(v, 0, looks), 16, 24, NES); out[v] = dieCut(c, 1, 2, 2, '#fffaf0', '#a89a80').toDataURL(); }
+    if (dollReady()) for (const [v, pv] of [['down', 'front'], ['side', 'side'], ['up', 'back']]) out[v] = dieCut(dollView(pv, looks), 1, 6, 5, '#fffaf0', '#a89a80').toDataURL('image/webp', 0.9);
+    else for (const v of ['down', 'side', 'up']) { const c = document.createElement('canvas'); c.width = 16; c.height = 24; paint(c.getContext('2d'), dressView(v, 0, looks), 16, 24, NES); out[v] = dieCut(c, 1, 2, 2, '#fffaf0', '#a89a80').toDataURL(); }
     if (!over) this.dollImgs = out; return out;
   }
   // a dropped or found item when the pack is full: leave it, or drop something carried to make room
@@ -162,7 +194,7 @@ export class Game {
   }
   setupActors() {
     const v = this.view; this.dressUp(); this.heroA = v.actor('hero', this.dollSheet ? heroLook() : lookOf('yirui'));
-    if (this.heroA.look.sheet !== 'doll' && this.dollSheet) this.heroA.relook(heroLook());
+    if (this.heroA.look.sheet !== heroLook().sheet && this.dollSheet) this.heroA.relook(heroLook());
     this.followA = this.follow ? v.actor('follow', lookOf(this.follow)) : null;
     if (this.followA) { this.fx = this.x; this.fy = this.y + 1; if (!this.passable(this.fx, this.fy) && this.map !== 'world') { this.fx = this.x; this.fy = this.y; } }
     for (const n of this.npcs) n.actor = v.actor('npc' + n.key + n.x + n.y, lookOf(n.s));
@@ -516,7 +548,8 @@ export class Game {
     const show = (j) => {
       if (card) card.remove();
       const id = ids[j], E = ENEMIES[id], info = ENEMY_INFO[ART_OF(id)] || ENEMY_INFO[id];
-      const pic = E.por ? `<div class="bkpic"><img src="assets/people/${E.por}_portrait.png"></div>` : (() => { const a = ENEMY_ART[ART_OF(id)]; return a ? `<div class="bkpic"><div class="bkspr" style="width:${a.w}px;height:${a.h}px;background-position:-${a.x}px -${a.y}px"></div></div>` : ''; })();
+      const ai = aiPortrait(id);   // the painted portrait, else the pixel one or the pixel battle picture
+      const pic = ai || E.por ? `<div class="bkpic"><img src="${ai || CAST[E.por].portrait}"></div>` : (() => { const a = ENEMY_ART[ART_OF(id)]; return a ? `<div class="bkpic"><div class="bkspr" style="width:${a.w}px;height:${a.h}px;background-position:-${a.x}px -${a.y}px"></div></div>` : ''; })();
       const meta = info ? `${info.tier ? t(['第' + info.tier + '階', 'Tier ' + info.tier]) + '　' : ''}${t(info.habitat)}` : t(['首領', 'Boss']);
       const bio = info ? t(info.bio) : '';
       const got = (this.stats.got || {})[id] || {};

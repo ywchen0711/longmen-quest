@@ -28,3 +28,12 @@
 ## Third-party
 - **Cubic 11 (俐方體11號)** by ACh-K and contributors, SIL Open Font License 1.1 (`fonts/Cubic_11-LICENSE.txt`). It includes glyphs from JF Dot M+H 12 and the M+ bitmap fonts.
 - **three.js r160** and its post-processing examples (EffectComposer, RenderPass, UnrealBloomPass, ShaderPass, OutputPass), © three.js authors, MIT License.
+
+## AI-painted portraits, map cards and paper doll
+
+The portraits, the painted map cards and battle pictures in `assets/ai/` and 奕叡's painted paper doll
+(`assets/ai/doll/`) were painted on a local GPU with
+[Animagine XL 4.0](https://huggingface.co/cagliostrolab/animagine-xl-4.0) (CreativeML Open RAIL++-M), from prompts
+written for each character in Longmen Tactics (`C:\LongmenTactics\tools\ai_tags.py`), and brought in with
+`tools/ai_art.py` (the doll comes from Longmen Quest II's `tools/ai_doll.py`). Characters not painted yet keep their
+pixel art.
