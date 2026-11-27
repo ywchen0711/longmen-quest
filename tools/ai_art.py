@@ -25,7 +25,7 @@ ai_chibi.H, ai_chibi.MAXW = 176, 156
 CW, CH = 160, 180
 # side views painted looking right after all (the painter does not always follow 'facing left'): not flipped. Found by
 # looking at every side view; after adding an id here, delete its assets/ai/map/<id>.webp so it is cut again.
-PAINTED_RIGHT = {'tf_oldman', 'wildboar'}
+PAINTED_RIGHT = ai_chibi.PAINTED_RIGHT   # side views painted looking right (the list lives in Longmen Tactics' ai_chibi.py)
 
 
 def newer(dst, src):
